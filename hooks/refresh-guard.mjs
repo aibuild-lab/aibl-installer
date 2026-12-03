@@ -1125,12 +1125,6 @@ function printStatus(status) {
 
 function jsonStatus(status, manifest, ownership = inspectOwnership(manifest)) {
   const selected = Object.entries(APPS).filter(([, enabled]) => enabled).map(([client]) => client);
-  // Historical bytes and registration can differ from today's requirements. Use the same
-  // whole-release decision as preview before offering migration for a receipt-free install.
-  const decision = !status.healthy && ownership.status === "absent" ? decideInstallState(manifest) : null;
-  const migration = decision?.eligibility === "eligible-migration" && decision.topology === "installer-deployed" ? decision : null;
-  const ownershipStatus = migration?.label ?? ownership.status;
-  const ownershipClients = migration?.requiredClients ?? ownership.receipt?.clients ?? [];
   const upgradeRequired = ownership.status === "installer-upgrade-required";
   const ownershipBindingFailed = ownership.status === "invalid"
     && !ownership.issues?.every((issue) => /^receipt (claude|codex) installed binding does not match this installer$/.test(issue));
@@ -1141,12 +1135,21 @@ function jsonStatus(status, manifest, ownership = inspectOwnership(manifest)) {
   const failureIndex = failure ? ids.indexOf(failure) : -1;
   const mutationStages = new Set(["APPROVAL", "SOURCE_VERIFY", "STAGE_WRITES", "COMMIT_FILES", "REGISTER_HOOKS", "POST_VERIFY", "RECEIPT_COMMIT"]);
   const issueText = status.issues.join(" ");
-  const failureClass = healthy ? "NONE" : upgradeRequired || migration ? "UPGRADE_REQUIRED" : ownershipBindingFailed ? "OWNERSHIP_INVALID"
+  const inspectionClass = healthy ? "NONE" : upgradeRequired ? "UPGRADE_REQUIRED" : ownershipBindingFailed ? "OWNERSHIP_INVALID"
     : /invalid Unix launcher line endings/i.test(issueText) ? "LAUNCHER_LINE_ENDINGS_INVALID"
     : /disableAllHooks|disabled|managed.only/i.test(issueText) ? "CLIENT_POLICY_DISABLED"
       : /runtime|Node path|node executable/i.test(issueText) ? "RUNTIME_PATH_INVALID"
         : /settings.json.*JSON|hooks.json.*JSON|read deny/i.test(issueText) ? "SETTINGS_INVALID"
           : /matcher|User.level|registration/i.test(issueText) ? "REGISTRATION_INVALID" : "INSTALLED_BYTES";
+  // An exact, receipt-free 2026-09-11 release can explain generic byte or matcher differences.
+  // More specific inspection failures retain their diagnostics and next actions.
+  const genericInspection = ["INSTALLED_BYTES", "REGISTRATION_INVALID"].includes(inspectionClass);
+  const decision = genericInspection && ownership.status === "absent" ? decideInstallState(manifest) : null;
+  const migration = decision?.eligibility === "eligible-migration"
+    && decision.priorState?.ref === "aibl-installer-2026-09-11" ? decision : null;
+  const ownershipStatus = migration?.label ?? ownership.status;
+  const ownershipClients = migration?.requiredClients ?? ownership.receipt?.clients ?? [];
+  const failureClass = migration ? "UPGRADE_REQUIRED" : inspectionClass;
   const nextAction = upgradeRequired ? "run-approved-installer-upgrade"
     : migration ? "seek-separate-approval"
     : ownershipBindingFailed ? "review-installer-receipt"

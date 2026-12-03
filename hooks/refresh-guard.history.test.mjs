@@ -412,11 +412,16 @@ for (const [name, want] of Object.entries(EXPECTED)) {
     : proposal?.priorState === undefined, JSON.stringify(proposal?.priorState));
   const readOnly = run(home, ["--check", "--json", ...flags]);
   check(`${name}: read-only check is not healthy before migration`, readOnly.status !== 0 && snapshot(home) === before);
-  if (want.topology === "installer-deployed") {
+  if (want.priorRef === "aibl-installer-2026-09-11") {
     const report = json(readOnly);
     check(`${name}: check points to the reviewed migration even with an older matcher`,
       report?.failureClass === "UPGRADE_REQUIRED" && report.ownership.status === "installer-deployed-no-receipt"
       && priorStateMatches(want, report.ownership.priorState) && report.nextSafeAction?.approvalRequired === true);
+  } else if (want.topology === "installer-deployed") {
+    const report = json(readOnly);
+    check(`${name}: check retains the existing registration diagnostic`,
+      report?.failureClass === "REGISTRATION_INVALID" && report.ownership.status === "absent"
+      && report.nextSafeAction?.action === "run-approved-installer-repair");
   }
 
   // rollback: a late registration fault restores every byte, mode and the absent receipt

@@ -2,6 +2,12 @@
 
 # AIBL Installer changes
 
+## Unreleased: The 2026-09-11 guard release is recognized
+
+- **`hooks/refresh-guard.mjs` and the installer identity registry** recognize receipt-free 2026-09-11 files by exact hash. Installations that match the release on every client can migrate under the existing separate approval process. The JSON check names this release when it would otherwise report generic byte or registration errors. Specific configuration and policy errors keep their own diagnostics.
+- The 2026-09-11 Claude and 2026-08-08 course Codex combination now holds at `MIGRATION_TOPOLOGY_UNRECOGNIZED` with no writes. Selecting Codex alone used to propose a migration and now holds as well.
+- **Tests** cover the exact mixed pair, single-byte edits, diagnostic precedence, and whole-release migration and rollback. **Undo** by reverting this change.
+
 ## Unreleased: The secrets guard sees a command behind a setting
 
 - **`hooks/secrets-guard.js`:** a command with a setting in front of it now faces the same rules as the command alone, and printing a Keychain password that the same command saved to a variable is denied. Testing it, counting it, passing it to a program and piping it into one stay allowed.

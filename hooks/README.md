@@ -92,10 +92,13 @@ both, and the run attributes the rig to the 2026-09-24 release only when every m
 app is exactly what the release installed. The reviewed `recognized-mixed` combination (that
 release's Claude files beside a legacy Codex install) keeps its name, and no later release joins it.
 
-For a recognized receipt-free installer release that needs migration, `--check --json` reports
-`UPGRADE_REQUIRED` with `ownership.status: installer-deployed-no-receipt` and the attributed
-release in `ownership.priorState`. Follow the migration preview and separate approval flow below.
-The check still reports current registration and file issues under `onDisk`.
+For an exact receipt-free 2026-09-11 installer release, `--check --json` reports
+`UPGRADE_REQUIRED` in place of generic byte or registration errors, with the release named in
+`ownership.priorState`. Settings, policy, runtime and launcher errors keep their own diagnostics.
+
+The 2026-09-11 installer Claude files beside the 2026-08-08 course Codex files hold at
+`MIGRATION_TOPOLOGY_UNRECOGNIZED`, including with `--codex` alone. Earlier installers could
+propose a Codex-only migration because the unselected Claude files were unrecognized.
 
 A single-client legacy, R-774, current, course-deployed or installer-deployed installation (the other app has no
 managed files) is the same topology for that one app. Anything else, including a current Claude guard beside legacy
