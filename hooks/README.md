@@ -85,12 +85,17 @@ beside LF files of the same state still hold.
 
 `installer-deployed` covers the guard states this repository itself installed as earlier releases.
 `secrets-guard.installer-deployed.identities.json` lists each one by exact hash with the commit and
-pull request that put it on main, and `priorState` names them. The records are the 2026-09-24,
-2026-10-05 (#35), 2026-11-17 (#51) and 2026-11-23 (#49) releases. The first record is the 2026-09-24
-release (`181fa82`, #27): its Codex side is byte-identical to R-774's, so a Codex-only look fits
+pull request that put it on main, and `priorState` names them. The records are the 2026-09-11 (#8),
+2026-09-24 (#27), 2026-10-05 (#35), 2026-11-17 (#51) and 2026-11-23 (#49) releases.
+The 2026-09-24 release's Codex side is byte-identical to R-774's, so a Codex-only look fits
 both, and the run attributes the rig to the 2026-09-24 release only when every managed file on that
 app is exactly what the release installed. The reviewed `recognized-mixed` combination (that
 release's Claude files beside a legacy Codex install) keeps its name, and no later release joins it.
+
+For a recognized receipt-free installer release that needs migration, `--check --json` reports
+`UPGRADE_REQUIRED` with `ownership.status: installer-deployed-no-receipt` and the attributed
+release in `ownership.priorState`. Follow the migration preview and separate approval flow below.
+The check still reports current registration and file issues under `onDisk`.
 
 A single-client legacy, R-774, current, course-deployed or installer-deployed installation (the other app has no
 managed files) is the same topology for that one app. Anything else, including a current Claude guard beside legacy

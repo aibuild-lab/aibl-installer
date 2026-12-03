@@ -1312,6 +1312,49 @@ check("unpinned error says it is not pinned to a release", /not pinned to a rele
   check("field I: one client alone is still a client-selection hold",
     preview(installer0924, ["--claude"])?.failureClass === "CLIENT_SELECTION_INCOMPLETE");
   check("field I: previews wrote nothing", JSON.stringify(snapshotTree(installer0924)) === beforeI);
+  const release0911 = "installer-2026-09-11";
+  const fields0911 = {
+    ".claude/hooks/secrets-guard.js": fx(release0911, "secrets-guard.js"),
+    ".claude/hooks/secrets-tripwire.js": fx("legacy", "secrets-tripwire.js"),
+    ".claude/hooks/install.mjs": fx("legacy", "install.mjs"),
+    ...supplements("claude"),
+    ".codex/hooks/secrets-guard.js": fx(release0911, "secrets-guard.js"),
+    ".codex/hooks/secrets-tripwire.js": fx("legacy", "secrets-tripwire.js"),
+    ".codex/hooks/codex-secrets-guard.mjs": reviewed("codex-secrets-guard.mjs"),
+    ...supplements("codex"),
+  };
+  const installer0911 = fieldHome(fields0911);
+  const before0911 = JSON.stringify(snapshotTree(installer0911));
+  const proposal0911 = preview(installer0911, ["--claude", "--codex"]);
+  check("2026-09-11: preview recognizes the full installer release and requires separate approval",
+    proposal0911?.eligibility === "eligible-migration" && proposal0911.topology === "installer-deployed"
+    && proposal0911.ownership === "installer-deployed-no-receipt" && proposal0911.failureClass === "NONE"
+    && proposal0911.priorState?.ref === "aibl-installer-2026-09-11"
+    && proposal0911.priorState.installerCommits.join() === "3e745a8a37c79ddf8f2739140e3ac7097826f6c0"
+    && proposal0911.priorState.installerPullRequests.join() === "8"
+    && proposal0911.approvalClass === "separate-human-migration-approval" && proposal0911.nextSafeAction?.approvalRequired === true);
+  const check0911 = spawnSync(process.execPath, [REAL_SCRIPT, "--check", "--json", "--claude", "--codex"], {
+    env: { ...process.env, HOME: installer0911, USERPROFILE: installer0911 }, encoding: "utf8" });
+  const status0911 = JSON.parse(check0911.stdout);
+  check("2026-09-11: check reports the recognized release as needing migration",
+    check0911.status === 1 && status0911.failureClass === "UPGRADE_REQUIRED"
+    && status0911.ownership.status === "installer-deployed-no-receipt"
+    && status0911.ownership.priorState?.ref === proposal0911?.priorState?.ref
+    && status0911.nextSafeAction?.action === "seek-separate-approval" && status0911.nextSafeAction.approvalRequired === true
+    && status0911.onDisk.status === "incomplete");
+  check("2026-09-11: preview and check are read-only",
+    proposal0911?.writesAttempted === false && status0911.writesAttempted === false
+    && JSON.stringify(snapshotTree(installer0911)) === before0911);
+  const edited0911 = fieldHome({
+    ...fields0911,
+    ".claude/hooks/secrets-guard.js": Buffer.concat([fields0911[".claude/hooks/secrets-guard.js"], Buffer.from("// edited\n")]),
+  });
+  const beforeEdited0911 = JSON.stringify(snapshotTree(edited0911));
+  const rejected0911 = preview(edited0911, ["--claude", "--codex"]);
+  check("2026-09-11: an edited guard still holds at owner discovery and offers no approval",
+    rejected0911?.eligibility === "hold" && rejected0911.failureClass === "UNKNOWN_MANAGED_BYTES"
+    && rejected0911.firstFailedStage === "OWNER_DISCOVERY" && rejected0911.nextSafeAction?.approvalRequired === false
+    && rejected0911.writesAttempted === false && JSON.stringify(snapshotTree(edited0911)) === beforeEdited0911);
   // Learner A (macOS): the pinned legacy release on both clients, but a Codex tripwire adapter whose
   // bytes no reviewed source contains. That stays held.
   const learnerA = fieldHome({

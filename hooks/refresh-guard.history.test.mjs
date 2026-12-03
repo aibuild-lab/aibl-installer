@@ -55,6 +55,12 @@ check("every course-deployed state names its source commit and shares the legacy
 // the R-774 guard and the legacy installer. Its tripwire and adapters equal the current bytes, so they
 // are checked against the record directly rather than duplicated as fixtures.
 const installer = JSON.parse(fs.readFileSync(path.join(HOOKS, "secrets-guard.installer-deployed.identities.json"), "utf8"));
+const installer0911 = installer.states.find((state) => state.ref === "aibl-installer-2026-09-11");
+check("the 2026-09-11 guard and shared fixtures match the release hashes",
+  sha(fx("installer-2026-09-11", "secrets-guard.js")) === "949cd97762493435466010ada63a5eeba1466530760933d1d2c9082ac882541c"
+  && installer0911?.files["secrets-guard.js"] === sha(fx("installer-2026-09-11", "secrets-guard.js"))
+  && ["secrets-tripwire.js", "install.mjs"].every((name) => installer0911.files[name] === sha(fx("legacy", name)))
+  && Object.entries(installer0911.local_files).every(([name, hash]) => sha(current(name)) === hash));
 const installerState = installer.states.find((state) => state.installerCommit === "181fa82abdbef8c1b535ad8a5124c14d5a4fa1c3");
 check("installer-deployed fixture secrets-guard.js is the 2026-09-24 release",
   sha(fx("installer-2026-09-24", "secrets-guard.js")) === installerState?.files["secrets-guard.js"]);
@@ -283,6 +289,12 @@ const TOPOLOGIES = {
     for (const name of ["secrets-tripwire.js", "install.mjs"]) put(path.join(p.claudeHooks, name), fx("legacy", name));
     useOldMatcher(home);
   } },
+  "installer-2026-09-11-two": { flags: [], build(home) {
+    buildInstaller0911(home, ["claude", "codex"]);
+  } },
+  "installer-2026-09-11-claude": { flags: ["--claude"], build(home) {
+    buildInstaller0911(home, ["claude"]);
+  } },
   // this repository's own 2026-09-24 release (#27) on both clients, receipt-free (the 10-28-2026
   // field report): the R-774 guard and the legacy installer over the current tripwire and adapters
   "installer-2026-09-24-two": { flags: [], build(home) {
@@ -300,6 +312,16 @@ const TOPOLOGIES = {
     useOldMatcher(home);
   } },
 };
+function buildInstaller0911(home, clients) {
+  const p = paths(home);
+  for (const client of clients) {
+    const directory = p[`${client}Hooks`];
+    put(path.join(directory, "secrets-guard.js"), fx("installer-2026-09-11", "secrets-guard.js"));
+    put(path.join(directory, "secrets-tripwire.js"), fx("legacy", "secrets-tripwire.js"));
+  }
+  put(path.join(p.claudeHooks, "install.mjs"), fx("legacy", "install.mjs"));
+  useOldMatcher(home);
+}
 // Camp and workshop alumni: built the way the workshop installer's setup did it, on a home this
 // installer never touched. The three files of one workshop state go into ~/.claude/hooks and that
 // state's own install.mjs registers them (Claude only; the workshop installer never set up Codex).
@@ -344,6 +366,10 @@ const EXPECTED = {
   "recognized-mixed": { topology: "recognized-mixed", clients: ["claude", "codex"] },
   "course-deployed-two": { topology: "course-deployed", clients: ["claude", "codex"], priorRef: "secrets-guard-2026-09-02" },
   "course-deployed-claude": { topology: "course-deployed", clients: ["claude"], priorRef: "secrets-guard-2026-09-02" },
+  "installer-2026-09-11-two": { topology: "installer-deployed", clients: ["claude", "codex"], priorRef: "aibl-installer-2026-09-11",
+    installerCommit: "3e745a8a37c79ddf8f2739140e3ac7097826f6c0", installerPullRequest: 8 },
+  "installer-2026-09-11-claude": { topology: "installer-deployed", clients: ["claude"], priorRef: "aibl-installer-2026-09-11",
+    installerCommit: "3e745a8a37c79ddf8f2739140e3ac7097826f6c0", installerPullRequest: 8 },
   "installer-2026-09-24-two": { topology: "installer-deployed", clients: ["claude", "codex"], priorRef: "aibl-installer-2026-09-24-secrets-guard-narrow-false-positives",
     installerCommit: "181fa82abdbef8c1b535ad8a5124c14d5a4fa1c3", installerPullRequest: 27 },
   "installer-2026-09-24-claude": { topology: "installer-deployed", clients: ["claude"], priorRef: "aibl-installer-2026-09-24-secrets-guard-narrow-false-positives",
@@ -386,6 +412,12 @@ for (const [name, want] of Object.entries(EXPECTED)) {
     : proposal?.priorState === undefined, JSON.stringify(proposal?.priorState));
   const readOnly = run(home, ["--check", "--json", ...flags]);
   check(`${name}: read-only check is not healthy before migration`, readOnly.status !== 0 && snapshot(home) === before);
+  if (want.topology === "installer-deployed") {
+    const report = json(readOnly);
+    check(`${name}: check points to the reviewed migration even with an older matcher`,
+      report?.failureClass === "UPGRADE_REQUIRED" && report.ownership.status === "installer-deployed-no-receipt"
+      && priorStateMatches(want, report.ownership.priorState) && report.nextSafeAction?.approvalRequired === true);
+  }
 
   // rollback: a late registration fault restores every byte, mode and the absent receipt
   const fault = run(home, ["--diagnostic-json", ...flags], { AIBL_GUARD_TEST_HOME: home, AIBL_GUARD_TEST_FAIL_STAGE: "REGISTER_HOOKS" });

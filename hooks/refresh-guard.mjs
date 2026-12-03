@@ -108,14 +108,14 @@ const COURSE_DEPLOYED_IDENTITIES_SHA256 = "0fb6a0d8181135a00067a4a26ceceb12b26ca
 const workshopInstallerPath = path.join(hooksSourceDir, "secrets-guard.workshop-installer.identities.json");
 const WORKSHOP_INSTALLER_IDENTITIES_SHA256 = "67965b7d6ec260942ff112675bd20a5d27c3611180343feed184119fc1d9e0b8";
 // Guard states this repository deployed as its own earlier releases, pinned the same way and for
-// the same reason. The first record cites 181fa82 (#27, release
+// the same reason. The 2026-09-24 record cites 181fa82 (#27, release
 // aibl-installer-2026-09-24-secrets-guard-narrow-false-positives): its guard and tripwire are the
 // R-774 and current bytes, but its install.mjs and adapters are the legacy ones, so without the
 // record the combination reads as an unreviewed mix instead of one whole release. These states form
 // the installer-deployed topology under their own refs, attributed only as a whole release and
 // still needing a separate human approval.
 const installerDeployedPath = path.join(hooksSourceDir, "secrets-guard.installer-deployed.identities.json");
-const INSTALLER_DEPLOYED_IDENTITIES_SHA256 = "4950b9d296ac2b28da40ec98e18b6da08476131f2292fb36f5a7ca46814ebcce";
+const INSTALLER_DEPLOYED_IDENTITIES_SHA256 = "c9132dce2d1c1877c94b692d92850459c64227ba3c9e7c0ba44291f5040042f9";
 let courseDeployedReleases;
 let installerDeployedReleases;
 const ownershipReceiptPath = path.join(claudeHooksDir, "aibl-installer-guard-receipt.json");
@@ -1125,6 +1125,12 @@ function printStatus(status) {
 
 function jsonStatus(status, manifest, ownership = inspectOwnership(manifest)) {
   const selected = Object.entries(APPS).filter(([, enabled]) => enabled).map(([client]) => client);
+  // Historical bytes and registration can differ from today's requirements. Use the same
+  // whole-release decision as preview before offering migration for a receipt-free install.
+  const decision = !status.healthy && ownership.status === "absent" ? decideInstallState(manifest) : null;
+  const migration = decision?.eligibility === "eligible-migration" && decision.topology === "installer-deployed" ? decision : null;
+  const ownershipStatus = migration?.label ?? ownership.status;
+  const ownershipClients = migration?.requiredClients ?? ownership.receipt?.clients ?? [];
   const upgradeRequired = ownership.status === "installer-upgrade-required";
   const ownershipBindingFailed = ownership.status === "invalid"
     && !ownership.issues?.every((issue) => /^receipt (claude|codex) installed binding does not match this installer$/.test(issue));
@@ -1135,13 +1141,14 @@ function jsonStatus(status, manifest, ownership = inspectOwnership(manifest)) {
   const failureIndex = failure ? ids.indexOf(failure) : -1;
   const mutationStages = new Set(["APPROVAL", "SOURCE_VERIFY", "STAGE_WRITES", "COMMIT_FILES", "REGISTER_HOOKS", "POST_VERIFY", "RECEIPT_COMMIT"]);
   const issueText = status.issues.join(" ");
-  const failureClass = healthy ? "NONE" : upgradeRequired ? "UPGRADE_REQUIRED" : ownershipBindingFailed ? "OWNERSHIP_INVALID"
+  const failureClass = healthy ? "NONE" : upgradeRequired || migration ? "UPGRADE_REQUIRED" : ownershipBindingFailed ? "OWNERSHIP_INVALID"
     : /invalid Unix launcher line endings/i.test(issueText) ? "LAUNCHER_LINE_ENDINGS_INVALID"
     : /disableAllHooks|disabled|managed.only/i.test(issueText) ? "CLIENT_POLICY_DISABLED"
       : /runtime|Node path|node executable/i.test(issueText) ? "RUNTIME_PATH_INVALID"
         : /settings.json.*JSON|hooks.json.*JSON|read deny/i.test(issueText) ? "SETTINGS_INVALID"
           : /matcher|User.level|registration/i.test(issueText) ? "REGISTRATION_INVALID" : "INSTALLED_BYTES";
   const nextAction = upgradeRequired ? "run-approved-installer-upgrade"
+    : migration ? "seek-separate-approval"
     : ownershipBindingFailed ? "review-installer-receipt"
     : failureClass === "LAUNCHER_LINE_ENDINGS_INVALID" ? "inspect-private-launcher-line-endings"
     : failureClass === "SETTINGS_INVALID" ? "review-private-settings"
@@ -1161,8 +1168,8 @@ function jsonStatus(status, manifest, ownership = inspectOwnership(manifest)) {
     requiredClients: selected,
     approvedClients: [],
     perClient: Object.fromEntries(["claude", "codex"].map((client) => {
-      const clientOwner = ["installer-managed", "installer-upgrade-required"].includes(ownership.status)
-        && ownership.receipt.clients.includes(client) ? ownership.status : "unverified";
+      const clientOwner = (migration || ["installer-managed", "installer-upgrade-required"].includes(ownership.status))
+        && ownershipClients.includes(client) ? ownershipStatus : "unverified";
       return [client, {
         owner: clientOwner,
         protection: status[client].skipped ? "not selected" : status[client].healthy ? "healthy" : "incomplete",
@@ -1174,7 +1181,7 @@ function jsonStatus(status, manifest, ownership = inspectOwnership(manifest)) {
     firstFailedStage: failure,
     failureClass,
     nextSafeAction: healthy ? null : { action: nextAction, owner: "aibl-installer", targetClass: "user-global-guard",
-      approvalRequired: ["run-approved-installer-repair", "run-approved-installer-upgrade"].includes(nextAction) },
+      approvalRequired: ["run-approved-installer-repair", "run-approved-installer-upgrade", "seek-separate-approval"].includes(nextAction) },
     approvalState: "NOT_REQUIRED_READ_ONLY",
     writesAttempted: false,
     writesCommitted: false,
@@ -1198,9 +1205,10 @@ function jsonStatus(status, manifest, ownership = inspectOwnership(manifest)) {
       requiredSteps: ["restart", "inspect-hooks", "trust-exact-hooks", "synthetic-canaries"],
     },
     ownership: {
-      status: ownership.status,
-      clients: Array.isArray(ownership.receipt?.clients) ? ownership.receipt.clients : [],
+      status: ownershipStatus,
+      clients: ownershipClients,
       issues: Array.isArray(ownership.issues) ? ownership.issues : [],
+      ...(migration ? { priorState: migration.priorState } : {}),
     },
   };
 }
