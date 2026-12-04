@@ -4,9 +4,9 @@
 
 ## Unreleased: The 2026-09-11 guard release is recognized
 
-- **`hooks/refresh-guard.mjs` and the installer identity registry** recognize receipt-free 2026-09-11 files by exact hash. Installations that match the release on every client can migrate under the existing separate approval process. The JSON check names this release when it would otherwise report generic byte or registration errors. Specific configuration and policy errors keep their own diagnostics.
-- The 2026-09-11 Claude and 2026-08-08 course Codex combination now holds at `MIGRATION_TOPOLOGY_UNRECOGNIZED` with no writes. Selecting Codex alone used to propose a migration and now holds as well.
-- **Tests** cover the exact mixed pair, single-byte edits, diagnostic precedence, and whole-release migration and rollback. **Undo** by reverting this change.
+- **`hooks/refresh-guard.mjs` and the installer identity registry** identify receipt-free 2026-09-11 files by exact hash. A whole installation of that release reports `installer-deployed-hold` and stops at `MIGRATION_RELEASE_HELD` with no writes. The JSON check names the hold when it would otherwise report generic byte or registration errors. Specific configuration and policy errors keep their own diagnostics.
+- The 2026-09-11 Claude and 2026-08-08 course Codex combination is recognized and holds at `MIGRATION_TOPOLOGY_UNRECOGNIZED` with no writes. Selecting Codex alone used to propose a migration and now holds as well.
+- **Tests** cover the whole release and exact mixed pair in preview and install mode, single-byte edits, and diagnostic precedence. **Undo** by reverting this change.
 
 ## Unreleased: The secrets guard sees a command behind a setting
 

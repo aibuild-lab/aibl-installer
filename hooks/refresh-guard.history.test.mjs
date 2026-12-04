@@ -206,11 +206,13 @@ function useOldMatcher(home) {
 // Unrelated configuration that every migration must leave exactly as it found it.
 function addUnrelated(home) {
   const p = paths(home);
-  const settings = JSON.parse(fs.readFileSync(p.settings, "utf8"));
-  settings.unrelatedKey = { keep: true };
-  settings.permissions = { ...(settings.permissions || {}), allow: [...(settings.permissions?.allow || []), "Bash(ls:*)"] };
-  (settings.hooks.PreToolUse ||= []).push({ matcher: "Edit", hooks: [{ type: "command", command: "echo unrelated" }] });
-  fs.writeFileSync(p.settings, JSON.stringify(settings, null, 2) + "\n");
+  if (fs.existsSync(p.settings)) {
+    const settings = JSON.parse(fs.readFileSync(p.settings, "utf8"));
+    settings.unrelatedKey = { keep: true };
+    settings.permissions = { ...(settings.permissions || {}), allow: [...(settings.permissions?.allow || []), "Bash(ls:*)"] };
+    (settings.hooks.PreToolUse ||= []).push({ matcher: "Edit", hooks: [{ type: "command", command: "echo unrelated" }] });
+    fs.writeFileSync(p.settings, JSON.stringify(settings, null, 2) + "\n");
+  }
   if (fs.existsSync(p.codexJson)) {
     const codex = JSON.parse(fs.readFileSync(p.codexJson, "utf8"));
     codex.unrelatedCodexKey = ["keep"];
@@ -295,6 +297,9 @@ const TOPOLOGIES = {
   "installer-2026-09-11-claude": { flags: ["--claude"], build(home) {
     buildInstaller0911(home, ["claude"]);
   } },
+  "installer-2026-09-11-codex": { flags: ["--codex"], build(home) {
+    buildInstaller0911(home, ["codex"]);
+  } },
   // this repository's own 2026-09-24 release (#27) on both clients, receipt-free (the 10-28-2026
   // field report): the R-774 guard and the legacy installer over the current tripwire and adapters
   "installer-2026-09-24-two": { flags: [], build(home) {
@@ -319,8 +324,10 @@ function buildInstaller0911(home, clients) {
     put(path.join(directory, "secrets-guard.js"), fx("installer-2026-09-11", "secrets-guard.js"));
     put(path.join(directory, "secrets-tripwire.js"), fx("legacy", "secrets-tripwire.js"));
   }
-  put(path.join(p.claudeHooks, "install.mjs"), fx("legacy", "install.mjs"));
-  useOldMatcher(home);
+  if (clients.includes("claude")) {
+    put(path.join(p.claudeHooks, "install.mjs"), fx("legacy", "install.mjs"));
+    useOldMatcher(home);
+  }
 }
 // Camp and workshop alumni: built the way the workshop installer's setup did it, on a home this
 // installer never touched. The three files of one workshop state go into ~/.claude/hooks and that
@@ -366,10 +373,6 @@ const EXPECTED = {
   "recognized-mixed": { topology: "recognized-mixed", clients: ["claude", "codex"] },
   "course-deployed-two": { topology: "course-deployed", clients: ["claude", "codex"], priorRef: "secrets-guard-2026-09-02" },
   "course-deployed-claude": { topology: "course-deployed", clients: ["claude"], priorRef: "secrets-guard-2026-09-02" },
-  "installer-2026-09-11-two": { topology: "installer-deployed", clients: ["claude", "codex"], priorRef: "aibl-installer-2026-09-11",
-    installerCommit: "3e745a8a37c79ddf8f2739140e3ac7097826f6c0", installerPullRequest: 8 },
-  "installer-2026-09-11-claude": { topology: "installer-deployed", clients: ["claude"], priorRef: "aibl-installer-2026-09-11",
-    installerCommit: "3e745a8a37c79ddf8f2739140e3ac7097826f6c0", installerPullRequest: 8 },
   "installer-2026-09-24-two": { topology: "installer-deployed", clients: ["claude", "codex"], priorRef: "aibl-installer-2026-09-24-secrets-guard-narrow-false-positives",
     installerCommit: "181fa82abdbef8c1b535ad8a5124c14d5a4fa1c3", installerPullRequest: 27 },
   "installer-2026-09-24-claude": { topology: "installer-deployed", clients: ["claude"], priorRef: "aibl-installer-2026-09-24-secrets-guard-narrow-false-positives",
@@ -394,6 +397,31 @@ const priorStateMatches = (want, priorState) => want.installerCommit
   : priorState?.ref === want.priorRef && priorState.sourceRepository === "aibuild-lab/agent-native-os"
     && priorState.agentNativeOsCommits.includes("f323137327a788bfe639c94052445f6a6ffe4e32")
     && priorState.agentNativeOsPullRequests.includes(108);
+const held0911 = { priorRef: "aibl-installer-2026-09-11",
+  installerCommit: "3e745a8a37c79ddf8f2739140e3ac7097826f6c0", installerPullRequest: 8 };
+for (const name of ["installer-2026-09-11-two", "installer-2026-09-11-claude", "installer-2026-09-11-codex"]) {
+  const flags = TOPOLOGIES[name].flags;
+  const home = receiptFreeHome(name);
+  const before = snapshot(home);
+  const heldWithoutWrites = (report) => report?.failureClass === "MIGRATION_RELEASE_HELD"
+    && report.firstFailedStage === "OWNER_BINDING" && report.nextSafeAction?.approvalRequired === false
+    && report.writesAttempted === false && report.writesCommitted === false && snapshot(home) === before;
+  const preview = run(home, ["--migration-preview", "--json", ...flags]);
+  const proposal = json(preview);
+  check(`${name}: preview recognizes the release and holds with no writes`,
+    preview.status === 1 && proposal?.eligibility === "hold" && proposal.ownership === "installer-deployed-hold"
+    && priorStateMatches(held0911, proposal.priorState) && heldWithoutWrites(proposal), preview.stdout);
+  const inspected = run(home, ["--check", "--json", ...flags]);
+  const report = json(inspected);
+  check(`${name}: check names the hold in place of a generic registration or byte error`,
+    inspected.status === 1 && report?.ownership.status === "installer-deployed-hold"
+    && priorStateMatches(held0911, report.ownership.priorState) && heldWithoutWrites(report), inspected.stdout);
+  const diagnosed = run(home, ["--diagnostic-json", ...flags]);
+  check(`${name}: the install gate holds before any writes`,
+    diagnosed.status === 1 && heldWithoutWrites(json(diagnosed)), diagnosed.stdout);
+  const plain = run(home, flags);
+  check(`${name}: a plain install exits with nothing written`, plain.status === 1 && snapshot(home) === before);
+}
 for (const [name, want] of Object.entries(EXPECTED)) {
   const flags = TOPOLOGIES[name].flags;
   const home = receiptFreeHome(name);
@@ -412,12 +440,7 @@ for (const [name, want] of Object.entries(EXPECTED)) {
     : proposal?.priorState === undefined, JSON.stringify(proposal?.priorState));
   const readOnly = run(home, ["--check", "--json", ...flags]);
   check(`${name}: read-only check is not healthy before migration`, readOnly.status !== 0 && snapshot(home) === before);
-  if (want.priorRef === "aibl-installer-2026-09-11") {
-    const report = json(readOnly);
-    check(`${name}: check points to the reviewed migration even with an older matcher`,
-      report?.failureClass === "UPGRADE_REQUIRED" && report.ownership.status === "installer-deployed-no-receipt"
-      && priorStateMatches(want, report.ownership.priorState) && report.nextSafeAction?.approvalRequired === true);
-  } else if (want.topology === "installer-deployed") {
+  if (want.topology === "installer-deployed") {
     const report = json(readOnly);
     check(`${name}: check retains the existing registration diagnostic`,
       report?.failureClass === "REGISTRATION_INVALID" && report.ownership.status === "absent"

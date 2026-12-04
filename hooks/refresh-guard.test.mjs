@@ -1340,15 +1340,15 @@ check("unpinned error says it is not pinned to a release", /not pinned to a rele
   const installer0911 = fieldHome(fields0911);
   const before0911 = JSON.stringify(snapshotTree(installer0911));
   const proposal0911 = preview(installer0911, ["--claude", "--codex"]);
-  check("2026-09-11: preview recognizes the full installer release and requires separate approval",
-    proposal0911?.eligibility === "eligible-migration" && proposal0911.topology === "installer-deployed"
-    && proposal0911.ownership === "installer-deployed-no-receipt" && proposal0911.failureClass === "NONE"
+  check("2026-09-11: preview names the full installer release and holds it",
+    proposal0911?.eligibility === "hold" && proposal0911.ownership === "installer-deployed-hold"
+    && proposal0911.failureClass === "MIGRATION_RELEASE_HELD" && proposal0911.firstFailedStage === "OWNER_BINDING"
     && proposal0911.priorState?.ref === "aibl-installer-2026-09-11"
     && proposal0911.priorState.installerCommits.join() === "3e745a8a37c79ddf8f2739140e3ac7097826f6c0"
     && proposal0911.priorState.installerPullRequests.join() === "8"
-    && proposal0911.approvalClass === "separate-human-migration-approval" && proposal0911.nextSafeAction?.approvalRequired === true);
+    && proposal0911.nextSafeAction?.approvalRequired === false && proposal0911.writesCommitted === false);
   const status0911 = inspect(installer0911);
-  check("2026-09-11: check gives missing settings precedence over migration",
+  check("2026-09-11: check gives missing settings precedence over the recognized hold",
     status0911.failureClass === "SETTINGS_INVALID" && status0911.nextSafeAction?.action === "review-private-settings");
   check("2026-09-11: preview and check are read-only",
     proposal0911?.writesAttempted === false && status0911.writesAttempted === false
@@ -1359,7 +1359,7 @@ check("unpinned error says it is not pinned to a release", /not pinned to a rele
   });
   const beforeDisabled0911 = JSON.stringify(snapshotTree(disabled0911));
   const policy0911 = inspect(disabled0911);
-  check("2026-09-11: check gives disabled hooks precedence over migration",
+  check("2026-09-11: check gives disabled hooks precedence over the recognized hold",
     policy0911.failureClass === "CLIENT_POLICY_DISABLED" && policy0911.nextSafeAction?.action === "review-hook-policy"
     && policy0911.nextSafeAction.approvalRequired === false && policy0911.writesAttempted === false
     && JSON.stringify(snapshotTree(disabled0911)) === beforeDisabled0911);
@@ -1539,6 +1539,11 @@ check("unpinned error says it is not pinned to a release", /not pinned to a rele
     "secrets-tripwire.js": legacyCodex["secrets-tripwire.js"],
     "install.mjs": fx("legacy", "install.mjs"),
   };
+  const codex0911 = {
+    ...guardOf("installer-2026-09-11"),
+    "secrets-tripwire.js": legacyCodex["secrets-tripwire.js"],
+    "codex-secrets-guard.mjs": reviewed("codex-secrets-guard.mjs"),
+  };
   const codex0808 = {
     "secrets-guard.js": normalizeLf(fx("workshop-f3cf6e2-crlf", "secrets-guard.js")),
     "secrets-tripwire.js": legacyCodex["secrets-tripwire.js"],
@@ -1549,9 +1554,23 @@ check("unpinned error says it is not pinned to a release", /not pinned to a rele
   check("2026-08-08 Codex fixtures match the course-deployed guard, tripwire and adapter hashes",
     Object.entries(codex0808).every(([name, bytes]) =>
       sha256(bytes) === (course0808.files[name] ?? course0808.local_files[name])));
-  const topologyHold = (report) => report.exitStatus === 1 && report.failureClass === "MIGRATION_TOPOLOGY_UNRECOGNIZED"
+  const writeFreeHold = (report, failureClass) => report.exitStatus === 1 && report.failureClass === failureClass
     && report.firstFailedStage === "OWNER_BINDING" && report.nextSafeAction?.approvalRequired === false
     && report.writesAttempted === false && report.writesCommitted === false && report.unchanged;
+  const topologyHold = (report) => writeFreeHold(report, "MIGRATION_TOPOLOGY_UNRECOGNIZED");
+  for (const [claude, codex, flags] of [
+    [claude0911, codex0911, []], [claude0911, {}, ["--claude"]], [{}, codex0911, ["--codex"]],
+  ]) {
+    const label = flags[0] ?? "both clients";
+    const proposal = pair(claude, codex, { seedCurrent: false, args: ["--migration-preview", "--json", ...flags] });
+    check(`full 2026-09-11 release (${label}): preview names the release and holds with no writes`,
+      proposal.eligibility === "hold" && proposal.ownership === "installer-deployed-hold"
+      && proposal.priorState?.ref === "aibl-installer-2026-09-11" && writeFreeHold(proposal, "MIGRATION_RELEASE_HELD"));
+    const attempt = pair(claude, codex, { seedCurrent: false, args: ["--diagnostic-json", ...flags] });
+    check(`full 2026-09-11 release (${label}): install holds with no writes`, writeFreeHold(attempt, "MIGRATION_RELEASE_HELD"));
+  }
+  const named0911Hold = (report) => report.eligibility === "hold" && report.ownership === "installer-deployed-hold"
+    && report.priorState?.ref === "aibl-installer-2026-09-11" && topologyHold(report);
   for (const [label, claude, codex, options] of [
     ["2026-09-11 Claude beside 2026-08-08 Codex", claude0911, codex0808, { seedCurrent: false }],
     ["2026-11-17 Claude beside current Codex", guardOf("installer-2026-11-17"), {}],
@@ -1567,15 +1586,24 @@ check("unpinned error says it is not pinned to a release", /not pinned to a rele
     ["current Claude beside legacy Codex", {}, legacyCodex],
   ]) {
     const proposal = pair(claude, codex, options);
-    check(`${label}: a hold with nothing written`, proposal.eligibility === "hold" && topologyHold(proposal));
+    check(`${label}: a hold with nothing written`, options?.seedCurrent === false
+      ? named0911Hold(proposal) : proposal.eligibility === "hold" && topologyHold(proposal));
   }
   for (const flags of [["--claude", "--codex"], ["--claude"], ["--codex"]]) {
     const proposal = pair(claude0911, codex0808, { seedCurrent: false, args: ["--migration-preview", "--json", ...flags] });
     check(`2026-09-11 Claude beside 2026-08-08 Codex ${flags.join(" ")}: holds with nothing written`,
-      proposal.eligibility === "hold" && topologyHold(proposal));
+      named0911Hold(proposal));
   }
+  const plainMixed = pair(claude0911, codex0808, { seedCurrent: false, args: [] });
+  check("2026-09-11 Claude beside 2026-08-08 Codex: a plain install exits with nothing written",
+    plainMixed.exitStatus === 1 && plainMixed.unchanged);
   const mixedApplication = pair(claude0911, codex0808, { seedCurrent: false, args: ["--diagnostic-json"] });
   check("2026-09-11 Claude beside 2026-08-08 Codex: an install attempt holds without writes", topologyHold(mixedApplication));
+  const mixedCheck = pair(claude0911, codex0808, { args: ["--check", "--json"] });
+  check("2026-09-11 Claude beside 2026-08-08 Codex: check names the hold with current registration",
+    topologyHold(mixedCheck) && mixedCheck.ownership?.status === "installer-deployed-hold"
+    && mixedCheck.ownership.priorState?.ref === "aibl-installer-2026-09-11"
+    && JSON.stringify(mixedCheck.ownership.clients) === JSON.stringify(["claude"]));
   for (const [client, name] of [
     ["claude", "secrets-guard.js"], ["codex", "secrets-guard.js"], ["codex", "codex-secrets-guard.mjs"],
   ]) {

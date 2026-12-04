@@ -58,7 +58,7 @@ come from the list plus a separate human approval.
 | `current` (current bytes, no receipt or damaged registration) | current | current, or none | every app that has files |
 | `recognized-mixed` | R-774 guard and tripwire, legacy installer | legacy | both |
 | `course-deployed` | one earlier agent-native-os or workshop-installer release | the same release, or none | every app that has files |
-| `installer-deployed` | one earlier release of this repository | the same release, or none | every app that has files |
+| `installer-deployed` | one earlier release of this repository with a reviewed migration | the same release, or none | every app that has files |
 
 `course-deployed` covers the guard states that `aibuild-lab/agent-native-os` installed before this
 repository became the guard's home. `secrets-guard.course-deployed.identities.json` lists each one
@@ -92,13 +92,16 @@ both, and the run attributes the rig to the 2026-09-24 release only when every m
 app is exactly what the release installed. The reviewed `recognized-mixed` combination (that
 release's Claude files beside a legacy Codex install) keeps its name, and no later release joins it.
 
-For an exact receipt-free 2026-09-11 installer release, `--check --json` reports
-`UPGRADE_REQUIRED` in place of generic byte or registration errors, with the release named in
-`ownership.priorState`. Settings, policy, runtime and launcher errors keep their own diagnostics.
+The 2026-09-11 record identifies historical files. A whole installation of that release on one or
+both clients reports `installer-deployed-hold` and `MIGRATION_RELEASE_HELD`. The install command
+stops before writing. The release has no reviewed migration.
 
-The 2026-09-11 installer Claude files beside the 2026-08-08 course Codex files hold at
-`MIGRATION_TOPOLOGY_UNRECOGNIZED`, including with `--codex` alone. Earlier installers could
+The 2026-09-11 installer Claude files beside the 2026-08-08 course Codex files report the same
+recognition status and hold at `MIGRATION_TOPOLOGY_UNRECOGNIZED`, including with `--codex` alone. Earlier installers could
 propose a Codex-only migration because the unselected Claude files were unrecognized.
+
+`--check --json` names these holds in place of generic byte or registration errors. Settings,
+policy, runtime and launcher errors keep their own diagnostics.
 
 A single-client legacy, R-774, current, course-deployed or installer-deployed installation (the other app has no
 managed files) is the same topology for that one app. Anything else, including a current Claude guard beside legacy
@@ -141,6 +144,7 @@ is needed.
 |---|---|---|
 | `UNKNOWN_MANAGED_BYTES` | A managed file matches no reviewed release and no recorded agent-native-os release (edited, tool-modified, or newer than this installer). | Confirm the installer checkout is the reviewed current one; if it is older, update it first. Otherwise escalate. |
 | `MIGRATION_TOPOLOGY_UNRECOGNIZED` | Files are individually reviewed but not a reviewed combination, or a registration points at nothing. | Escalate. |
+| `MIGRATION_RELEASE_HELD` | The exact historical release is recognized and has no reviewed migration. | Escalate. |
 | `SETTINGS_INVALID` | A selected app's `settings.json` or `hooks.json` is not a valid JSON object. | Repair that file by hand with the student (never delete it), then preview again. |
 | `OWNERSHIP_INVALID` | An ownership receipt does not match this installer. | Escalate; do not recreate the receipt. |
 | `UNSAFE_TARGET` | A managed path or parent is a symlink or outside the selected home. | Inspect privately; do not follow or replace it. |

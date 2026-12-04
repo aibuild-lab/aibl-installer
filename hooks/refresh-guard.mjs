@@ -59,6 +59,9 @@ const COURSE_SET_PREFIX = "course:";
 // Prior states this repository itself deployed as earlier releases are release sets named
 // `installer:<ref>`; the same whole-release rule, under the `installer-deployed` topology.
 const INSTALLER_SET_PREFIX = "installer:";
+// This release is pinned for identification only. It has no approved migration.
+const HELD_INSTALLER_SET = `${INSTALLER_SET_PREFIX}aibl-installer-2026-09-11`;
+const INSTALLER_RELEASE_HOLD = "installer-deployed-hold";
 // The one such release whose Claude byte set is the reviewed `mixed` set (see classifyReceiptFree).
 const MIXED_INSTALLER_SET = `${INSTALLER_SET_PREFIX}aibl-installer-2026-09-24-secrets-guard-narrow-false-positives`;
 // Either deployed-history set prefix.
@@ -111,9 +114,8 @@ const WORKSHOP_INSTALLER_IDENTITIES_SHA256 = "67965b7d6ec260942ff112675bd20a5d27
 // the same reason. The 2026-09-24 record cites 181fa82 (#27, release
 // aibl-installer-2026-09-24-secrets-guard-narrow-false-positives): its guard and tripwire are the
 // R-774 and current bytes, but its install.mjs and adapters are the legacy ones, so without the
-// record the combination reads as an unreviewed mix instead of one whole release. These states form
-// the installer-deployed topology under their own refs, attributed only as a whole release and
-// still needing a separate human approval.
+// record the combination reads as an unreviewed mix instead of one whole release. The registry
+// identifies historical files. The topology and hold rules below decide migration eligibility.
 const installerDeployedPath = path.join(hooksSourceDir, "secrets-guard.installer-deployed.identities.json");
 const INSTALLER_DEPLOYED_IDENTITIES_SHA256 = "c9132dce2d1c1877c94b692d92850459c64227ba3c9e7c0ba44291f5040042f9";
 let courseDeployedReleases;
@@ -151,6 +153,7 @@ const HOLDS = {
   UNKNOWN_MANAGED_BYTES: { failed: "OWNER_DISCOVERY", passed: ["INPUT_SCOPE"], action: "review-private-ownership", owner: "facilitator", target: "user-global-guard" },
   OWNERSHIP_INVALID: { failed: "OWNER_BINDING", passed: DISCOVERED, action: "review-installer-receipt", owner: "facilitator", target: "user-global-guard" },
   MIGRATION_TOPOLOGY_UNRECOGNIZED: { failed: "OWNER_BINDING", passed: DISCOVERED, action: "escalate-unreviewed-topology", owner: "facilitator", target: "user-global-guard" },
+  MIGRATION_RELEASE_HELD: { failed: "OWNER_BINDING", passed: DISCOVERED, action: "review-private-ownership", owner: "facilitator", target: "user-global-guard" },
   CLIENT_SELECTION_INCOMPLETE: { failed: "OWNER_BINDING", passed: DISCOVERED, action: "rerun-with-required-clients", owner: "aibl-installer", target: "user-global-guard" },
   CONCURRENT_CHANGE: { failed: "STAGE_WRITES", passed: ["INPUT_SCOPE", "OWNER_DISCOVERY", "OWNER_BINDING", "INSTALLED_INSPECTION", "APPROVAL", "SOURCE_VERIFY"],
     action: "rerun-migration-preview", owner: "aibl-installer", target: "user-global-guard" },
@@ -162,6 +165,7 @@ const HOLD_MESSAGES = {
   UNKNOWN_MANAGED_BYTES: "A managed guard file has bytes that no reviewed release contains. No files were changed; do not delete or overwrite it. A facilitator inspects it privately.",
   OWNERSHIP_INVALID: "Installer ownership receipt is invalid. No guard files were changed; review it before repair.",
   MIGRATION_TOPOLOGY_UNRECOGNIZED: "The installed guard files are individually reviewed but not in a reviewed combination, so ownership cannot be attributed. No files were changed; escalate to the course team with the preview report.",
+  MIGRATION_RELEASE_HELD: "The 2026-09-11 installer release is recognized but has no approved migration. No files were changed; escalate to the course team with the preview report.",
   CLIENT_SELECTION_INCOMPLETE: "The reviewed installation spans clients that are not all selected. Select every client the preview names and preview again; no files were changed.",
   CONCURRENT_CHANGE: "Managed guard state changed after ownership inspection. No installed bytes were replaced; preview again before any approval.",
 };
@@ -1129,10 +1133,8 @@ function jsonStatus(status, manifest, ownership = inspectOwnership(manifest)) {
   const ownershipBindingFailed = ownership.status === "invalid"
     && !ownership.issues?.every((issue) => /^receipt (claude|codex) installed binding does not match this installer$/.test(issue));
   const healthy = status.healthy && (ownership.status === "absent" || ownership.status === "installer-managed");
-  const failure = healthy ? null : ownershipBindingFailed || upgradeRequired ? "OWNER_BINDING" : "INSTALLED_INSPECTION";
   const ids = ["INPUT_SCOPE", "OWNER_DISCOVERY", "OWNER_BINDING", "INSTALLED_INSPECTION", "APPROVAL",
     "SOURCE_VERIFY", "STAGE_WRITES", "COMMIT_FILES", "REGISTER_HOOKS", "POST_VERIFY", "RECEIPT_COMMIT", "FINAL_REPORT"];
-  const failureIndex = failure ? ids.indexOf(failure) : -1;
   const mutationStages = new Set(["APPROVAL", "SOURCE_VERIFY", "STAGE_WRITES", "COMMIT_FILES", "REGISTER_HOOKS", "POST_VERIFY", "RECEIPT_COMMIT"]);
   const issueText = status.issues.join(" ");
   const inspectionClass = healthy ? "NONE" : upgradeRequired ? "UPGRADE_REQUIRED" : ownershipBindingFailed ? "OWNERSHIP_INVALID"
@@ -1145,13 +1147,14 @@ function jsonStatus(status, manifest, ownership = inspectOwnership(manifest)) {
   // More specific inspection failures retain their diagnostics and next actions.
   const genericInspection = ["INSTALLED_BYTES", "REGISTRATION_INVALID"].includes(inspectionClass);
   const decision = genericInspection && ownership.status === "absent" ? decideInstallState(manifest) : null;
-  const migration = decision?.eligibility === "eligible-migration"
-    && decision.priorState?.ref === "aibl-installer-2026-09-11" ? decision : null;
-  const ownershipStatus = migration?.label ?? ownership.status;
-  const ownershipClients = migration?.requiredClients ?? ownership.receipt?.clients ?? [];
-  const failureClass = migration ? "UPGRADE_REQUIRED" : inspectionClass;
+  const heldRelease = decision?.label === INSTALLER_RELEASE_HOLD ? decision : null;
+  const held = heldRelease ? holdFields(heldRelease.holdKind) : null;
+  const ownershipStatus = heldRelease?.label ?? ownership.status;
+  const ownershipClients = heldRelease?.receiptFree.recognizedClients ?? ownership.receipt?.clients ?? [];
+  const failureClass = held?.failureClass ?? inspectionClass;
+  const failure = healthy ? null : held?.firstFailedStage ?? (ownershipBindingFailed || upgradeRequired ? "OWNER_BINDING" : "INSTALLED_INSPECTION");
+  const failureIndex = failure ? ids.indexOf(failure) : -1;
   const nextAction = upgradeRequired ? "run-approved-installer-upgrade"
-    : migration ? "seek-separate-approval"
     : ownershipBindingFailed ? "review-installer-receipt"
     : failureClass === "LAUNCHER_LINE_ENDINGS_INVALID" ? "inspect-private-launcher-line-endings"
     : failureClass === "SETTINGS_INVALID" ? "review-private-settings"
@@ -1171,7 +1174,7 @@ function jsonStatus(status, manifest, ownership = inspectOwnership(manifest)) {
     requiredClients: selected,
     approvedClients: [],
     perClient: Object.fromEntries(["claude", "codex"].map((client) => {
-      const clientOwner = (migration || ["installer-managed", "installer-upgrade-required"].includes(ownership.status))
+      const clientOwner = (heldRelease || ["installer-managed", "installer-upgrade-required"].includes(ownership.status))
         && ownershipClients.includes(client) ? ownershipStatus : "unverified";
       return [client, {
         owner: clientOwner,
@@ -1179,12 +1182,12 @@ function jsonStatus(status, manifest, ownership = inspectOwnership(manifest)) {
         ownership: clientOwner,
       }];
     })),
-    stages,
+    stages: held?.stages ?? stages,
     lastGoodStage: failure ? ids[failureIndex - 1] : "FINAL_REPORT",
     firstFailedStage: failure,
     failureClass,
-    nextSafeAction: healthy ? null : { action: nextAction, owner: "aibl-installer", targetClass: "user-global-guard",
-      approvalRequired: ["run-approved-installer-repair", "run-approved-installer-upgrade", "seek-separate-approval"].includes(nextAction) },
+    nextSafeAction: held?.nextSafeAction ?? (healthy ? null : { action: nextAction, owner: "aibl-installer", targetClass: "user-global-guard",
+      approvalRequired: ["run-approved-installer-repair", "run-approved-installer-upgrade"].includes(nextAction) }),
     approvalState: "NOT_REQUIRED_READ_ONLY",
     writesAttempted: false,
     writesCommitted: false,
@@ -1211,7 +1214,7 @@ function jsonStatus(status, manifest, ownership = inspectOwnership(manifest)) {
       status: ownershipStatus,
       clients: ownershipClients,
       issues: Array.isArray(ownership.issues) ? ownership.issues : [],
-      ...(migration ? { priorState: migration.priorState } : {}),
+      ...(heldRelease ? { priorState: heldRelease.priorState } : {}),
     },
   };
 }
@@ -1375,6 +1378,13 @@ function classifyReceiptFree(manifest) {
   const selectedPresent = ["claude", "codex"].some((client) => APPS[client] && present[client]);
   if (orphanRegistration && !selectedPresent) return finish("unrecognized");
   if (releases.claude === "none" && releases.codex === "none") return finish("empty");
+  const requiredClients = ["claude", "codex"].filter((client) => releases[client] !== "none");
+  const recognizedClients = requiredClients.filter((client) => releases[client] === HELD_INSTALLER_SET);
+  if (recognizedClients.length > 0) {
+    const sameRelease = recognizedClients.length === requiredClients.length;
+    return finish(INSTALLER_RELEASE_HOLD, { recognizedClients, priorState: deployedDescription(HELD_INSTALLER_SET),
+      holdKind: sameRelease ? "MIGRATION_RELEASE_HELD" : "MIGRATION_TOPOLOGY_UNRECOGNIZED" });
+  }
   // The reviewed mixed|legacy combination predates the installer-deployed record: its Claude half
   // (the R-774 guard and tripwire beside the legacy installer) is exactly the 2026-09-24 release's
   // byte set, which now classifies as its own `installer:` set. Recognize the same reviewed
@@ -1385,7 +1395,6 @@ function classifyReceiptFree(manifest) {
     ? "mixed|legacy" : `${releases.claude}|${releases.codex}`;
   const topology = REVIEWED_TOPOLOGIES.get(topologyKey) || deployedTopology(releases);
   if (!topology) return finish("unreviewed-topology");
-  const requiredClients = ["claude", "codex"].filter((client) => releases[client] !== "none");
   if (topology === "course-deployed" || topology === "installer-deployed") {
     const set = releases[requiredClients[0]];
     return finish(`${topology}-no-receipt`, { requiredClients, topology, priorState: deployedDescription(set) });
@@ -1414,6 +1423,7 @@ function decideInstallState(manifest) {
   const receiptFree = classifyReceiptFree(manifest);
   const base = { ownership, receiptFree, label: receiptFree.kind, topology: receiptFree.topology, requiredClients: receiptFree.requiredClients,
     ...(receiptFree.priorState ? { priorState: receiptFree.priorState } : {}) };
+  if (receiptFree.kind === INSTALLER_RELEASE_HOLD) return { ...base, eligibility: "hold", holdKind: receiptFree.holdKind };
   if (receiptFree.kind === "empty") return { ...base, eligibility: "new-install", holdKind: null };
   if (receiptFree.kind === "malformed-settings") return { ...base, eligibility: "hold", holdKind: "SETTINGS_INVALID" };
   if (receiptFree.kind === "unknown-bytes") return { ...base, eligibility: "hold", holdKind: "UNKNOWN_MANAGED_BYTES" };
