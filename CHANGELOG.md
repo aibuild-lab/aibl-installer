@@ -2,6 +2,11 @@
 
 # AIBL Installer changes
 
+## Unreleased: START-HERE.md names the current Codex button
+
+- **`START-HERE.md`:** before each of the three pastes, Codex students are told to click the words beside the + in the message box and choose Approve for me. The app no longer shows a shield there. Same wording as Essentials lesson 3.
+- Tests: `tests/test_start_here_pastes.py` expects the new sentence. Undo: revert this commit.
+
 ## Unreleased: The 2026-09-11 guard release is recognized
 
 - **`hooks/refresh-guard.mjs` and the installer identity registry** identify receipt-free 2026-09-11 files by exact hash. A whole installation of that release reports `installer-deployed-hold` and stops at `MIGRATION_RELEASE_HELD` with no writes. The JSON check names the hold when it would otherwise report generic byte or registration errors. Specific configuration and policy errors keep their own diagnostics.
