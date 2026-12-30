@@ -10,7 +10,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TEXT = (ROOT / 'START-HERE.md').read_text(encoding='utf-8')
 LAST = "If the fetch is blocked, ask me for permission to fetch it outside the sandbox with curl. If that doesn't work either, tell me to open that URL in my browser and paste what it shows."
-SHIELD = '**In Codex only.** Before you paste: click the shield under the message box and choose Approve for me.'
+SHIELD = '**In Codex only.** Before you paste: click the words beside the + in the message box and choose Approve for me.'
 TAIL = 'and this stops Codex asking you about every step. The app says it may use more credits. You can switch it back any time.'
 STEP = "Choose **Allow once** for the step it just told you about, and **Deny** anything else, then tell us."
 CMD = "Choose **Allow once** when the command uses git, gh, curl or node on this update, and **Deny** anything else, then tell us."
