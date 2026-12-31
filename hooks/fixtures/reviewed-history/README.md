@@ -33,5 +33,8 @@ Identity comes from the pinned compatibility records, not from this folder:
   as a Git for Windows checkout (`core.autocrlf=true`) of `aibuild-lab/workshop-installer` at that
   commit leaves them: CRLF line endings, nothing else different. Checked against the `-crlf` records
   in the same identities file. `.gitattributes` keeps them byte-exact (`-text`).
+- `anos-project-<commit>/` (four folders) are the exact `.claude/hooks/secrets-guard.js` blobs of
+  `aibuild-lab/agent-native-os` at that commit, checked against
+  `hooks/secrets-guard.project-guard.identities.json`. The test derives each CRLF copy.
 
 The `.bytes` suffix keeps editors, linters and hook-source scanners from treating them as live code.

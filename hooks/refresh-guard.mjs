@@ -110,6 +110,13 @@ const COURSE_DEPLOYED_IDENTITIES_SHA256 = "0fb6a0d8181135a00067a4a26ceceb12b26ca
 // never line-ending normalized, so edited, mixed-ending or half-CRLF installations still hold.
 const workshopInstallerPath = path.join(hooksSourceDir, "secrets-guard.workshop-installer.identities.json");
 const WORKSHOP_INSTALLER_IDENTITIES_SHA256 = "67965b7d6ec260942ff112675bd20a5d27c3611180343feed184119fc1d9e0b8";
+// Guard files agent-native-os carried in its project folder in June and early July 2026, pinned the
+// same way and for the same reason. That folder held the guard ALONE, so these records name one file.
+// They join the course-deployed topology under their own refs, and only when the guard is the sole
+// managed Claude file (see releaseSetFor); anything beside it still holds.
+const projectGuardPath = path.join(hooksSourceDir, "secrets-guard.project-guard.identities.json");
+const PROJECT_GUARD_IDENTITIES_SHA256 = "f16903b6c61e4cd34a6b901a9c869ec9ee1cbac85d99b568582763f83443d3f0";
+const PROJECT_GUARD_FILES = ["secrets-guard.js"];
 // Guard states this repository deployed as its own earlier releases, pinned the same way and for
 // the same reason. The 2026-09-24 record cites 181fa82 (#27, release
 // aibl-installer-2026-09-24-secrets-guard-narrow-false-positives): its guard and tripwire are the
@@ -119,6 +126,8 @@ const WORKSHOP_INSTALLER_IDENTITIES_SHA256 = "67965b7d6ec260942ff112675bd20a5d27
 const installerDeployedPath = path.join(hooksSourceDir, "secrets-guard.installer-deployed.identities.json");
 const INSTALLER_DEPLOYED_IDENTITIES_SHA256 = "c9132dce2d1c1877c94b692d92850459c64227ba3c9e7c0ba44291f5040042f9";
 let courseDeployedReleases;
+// Refs in courseDeployedReleases whose whole release is the guard alone.
+let guardOnlyRefs;
 let installerDeployedReleases;
 const ownershipReceiptPath = path.join(claudeHooksDir, "aibl-installer-guard-receipt.json");
 const GUARD_MATCHER = "Bash|PowerShell|Read|Write|Edit|MultiEdit|NotebookEdit";
@@ -1281,6 +1290,10 @@ function fileLabels(name, bytes, manifest) {
 
 function releaseSetFor(client, state) {
   const labels = (client === "claude" ? CLAUDE_DISTINCT : CODEX_DISTINCT).map((name) => state.get(`${client}/${name}`));
+  if (client === "claude" && labels[0] !== "missing" && labels.slice(1).every((entry) => entry === "missing")) {
+    const alone = [...guardOnlyRefs].map((ref) => `${COURSE_SET_PREFIX}${ref}`).find((set) => labels[0].includes(set));
+    if (alone) return alone;
+  }
   if (labels.some((entry) => entry === "missing")) return "partial";
   const courseSets = [...courseDeployedReleases.keys()].map((ref) => `${COURSE_SET_PREFIX}${ref}`);
   const installerSets = [...installerDeployedReleases.keys()].map((ref) => `${INSTALLER_SET_PREFIX}${ref}`);
@@ -1496,13 +1509,17 @@ function readPinnedIdentity(name, manifest) {
 // that repository's manifest; records sharing a ref share the version-distinct files and may differ
 // only in adapters. Anything malformed stops before discovery, like every other identity.
 // The workshop-installer states load the same way from their own pinned file, under refs that
-// must not repeat an agent-native-os ref, so each release keeps exactly one source.
+// must not repeat an agent-native-os ref, so each release keeps exactly one source. The project-folder
+// guards load last, from their own pinned file and under their own refs.
 function readCourseDeployedIdentities() {
   const courseReleases = readDeployedStates(courseDeployedPath, COURSE_DEPLOYED_IDENTITIES_SHA256, "agentNativeOsCommit");
   const workshopReleases = readDeployedStates(workshopInstallerPath, WORKSHOP_INSTALLER_IDENTITIES_SHA256, "workshopInstallerCommit");
-  if ([...workshopReleases.keys()].some((ref) => courseReleases.has(ref)))
+  const projectReleases = readDeployedStates(projectGuardPath, PROJECT_GUARD_IDENTITIES_SHA256, "agentNativeOsCommit", PROJECT_GUARD_FILES);
+  if ([...workshopReleases.keys()].some((ref) => courseReleases.has(ref))
+    || [...projectReleases.keys()].some((ref) => courseReleases.has(ref) || workshopReleases.has(ref)))
     hold("SOURCE_INTEGRITY", "A reviewed compatibility identity is incomplete. No files were changed.");
-  return new Map([...courseReleases, ...workshopReleases]);
+  guardOnlyRefs = new Set(projectReleases.keys());
+  return new Map([...courseReleases, ...workshopReleases, ...projectReleases]);
 }
 
 // This repository's own earlier releases load the same way, under refs that must not repeat a
@@ -1514,7 +1531,7 @@ function readInstallerDeployedIdentities() {
   return releases;
 }
 
-function readDeployedStates(file, pinnedSha256, commitField) {
+function readDeployedStates(file, pinnedSha256, commitField, fileNames = FILES) {
   let bytes;
   try { bytes = fs.readFileSync(file); }
   catch { hold("SOURCE_INTEGRITY", "A reviewed compatibility identity is unavailable. No files were changed."); }
@@ -1527,7 +1544,7 @@ function readDeployedStates(file, pinnedSha256, commitField) {
   const releases = new Map();
   for (const state of Array.isArray(value?.states) ? value.states : []) {
     const complete = typeof state?.ref === "string" && state.ref.length > 0 && /^[0-9a-f]{40}$/.test(state[commitField] || "")
-      && state.files && Object.keys(state.files).length === FILES.length && FILES.every((name) => hex.test(state.files[name] || ""))
+      && state.files && Object.keys(state.files).length === fileNames.length && fileNames.every((name) => hex.test(state.files[name] || ""))
       && state.local_files && Object.entries(state.local_files).every(([name, hash]) => LOCAL_GUARD_FILES.includes(name) && hex.test(hash));
     const sibling = releases.get(state?.ref)?.[0];
     if (!complete || (sibling && JSON.stringify(sibling.files) !== JSON.stringify(state.files)))
