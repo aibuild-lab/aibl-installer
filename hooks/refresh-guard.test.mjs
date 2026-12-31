@@ -169,6 +169,8 @@ fs.copyFileSync(path.join(path.dirname(REAL_SCRIPT), "secrets-guard.course-deplo
   path.join(repo, "hooks", "secrets-guard.course-deployed.identities.json"));
 fs.copyFileSync(path.join(path.dirname(REAL_SCRIPT), "secrets-guard.workshop-installer.identities.json"),
   path.join(repo, "hooks", "secrets-guard.workshop-installer.identities.json"));
+fs.copyFileSync(path.join(path.dirname(REAL_SCRIPT), "secrets-guard.project-guard.identities.json"),
+  path.join(repo, "hooks", "secrets-guard.project-guard.identities.json"));
 fs.copyFileSync(path.join(path.dirname(REAL_SCRIPT), "secrets-guard.installer-deployed.identities.json"),
   path.join(repo, "hooks", "secrets-guard.installer-deployed.identities.json"));
 const LOCAL_FILES = {};
