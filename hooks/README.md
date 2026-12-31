@@ -57,7 +57,7 @@ come from the list plus a separate human approval.
 | `r774` (receipt absent) | R-774 files | R-774 files, or none | every app that has files |
 | `current` (current bytes, no receipt or damaged registration) | current | current, or none | every app that has files |
 | `recognized-mixed` | R-774 guard and tripwire, legacy installer | legacy | both |
-| `course-deployed` | one earlier agent-native-os or workshop-installer release, or one listed project guard alone | the same release, or none | every app that has files |
+| `course-deployed` | one earlier agent-native-os or workshop-installer release, or one listed project guard alone | the same release, or none (always none for a workshop release or a project guard) | every app that has files |
 | `installer-deployed` | one earlier release of this repository with a reviewed migration | the same release, or none | every app that has files |
 
 `course-deployed` covers the guard states that `aibuild-lab/agent-native-os` installed before this

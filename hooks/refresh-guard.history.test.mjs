@@ -168,7 +168,7 @@ check("routes walk 11-02: the Windows copy of the 64130d9 guard is the sha256 th
 // its own .claude/hooks in June and early July 2026, and some students have that copy in ~/.claude/hooks.
 // The fixtures are the exact git blobs; the CRLF records are the same bytes with a CR before every LF.
 const project = JSON.parse(fs.readFileSync(path.join(HOOKS, "secrets-guard.project-guard.identities.json"), "utf8"));
-const PROJECT_COMMITS = ["0461546", "d5affeb", "1e94415", "719aef1"];
+const PROJECT_COMMITS = ["0461546", "d5affeb", "1e94415", "38f17c2"];
 const PROJECT_SHORTS = [...PROJECT_COMMITS, ...PROJECT_COMMITS.map((short) => `${short}-crlf`)];
 const projectState = (short) => project.states.find((state) => state.ref === `agent-native-os-project-${short}`);
 const projectBytes = (short) => {
@@ -184,7 +184,9 @@ for (const short of PROJECT_SHORTS) {
     && state.agentNativeOsCommit.startsWith(short.slice(0, 7)) && Object.keys(state.files).join() === "secrets-guard.js" && Object.keys(state.local_files).length === 0);
   check(`project guard ${short}: fixture is the recorded hash`, sha(bytes) === state?.files["secrets-guard.js"]);
   if (short.endsWith("-crlf")) check(`project guard ${short}: only line endings differ from its LF record`,
-    state?.lineEndings === "crlf" && state.sameContentAs === `agent-native-os-project-${short.slice(0, 7)}` && pureCrlf(bytes));
+    state?.lineEndings === "crlf" && state.sameContentAs === `agent-native-os-project-${short.slice(0, 7)}` && pureCrlf(bytes)
+    && ["agentNativeOsCommit", "agentNativeOsPullRequest", "sourceBlob", "onMainFrom", "replacedOnMainBy", "replacedOnMainAt"]
+      .every((field) => JSON.stringify(state[field]) === JSON.stringify(projectState(short.slice(0, 7))?.[field])));
   else check(`project guard ${short}: fixture is the recorded git blob`,
     crypto.createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex") === state?.sourceBlob);
 }

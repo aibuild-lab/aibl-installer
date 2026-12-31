@@ -115,7 +115,7 @@ const WORKSHOP_INSTALLER_IDENTITIES_SHA256 = "67965b7d6ec260942ff112675bd20a5d27
 // They join the course-deployed topology under their own refs, and only when the guard is the sole
 // managed Claude file (see releaseSetFor); anything beside it still holds.
 const projectGuardPath = path.join(hooksSourceDir, "secrets-guard.project-guard.identities.json");
-const PROJECT_GUARD_IDENTITIES_SHA256 = "f16903b6c61e4cd34a6b901a9c869ec9ee1cbac85d99b568582763f83443d3f0";
+const PROJECT_GUARD_IDENTITIES_SHA256 = "aba71a5b9b2634a337f660e2921664589993b77e817e0a52b56f0b762c6630c4";
 const PROJECT_GUARD_FILES = ["secrets-guard.js"];
 // Guard states this repository deployed as its own earlier releases, pinned the same way and for
 // the same reason. The 2026-09-24 record cites 181fa82 (#27, release

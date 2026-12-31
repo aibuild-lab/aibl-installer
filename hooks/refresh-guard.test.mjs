@@ -1622,6 +1622,41 @@ check("unpinned error says it is not pinned to a release", /not pinned to a rele
   const reviewedMix = pair({ ...guardOf("installer-2026-09-24"), "install.mjs": fx("installer-2026-09-24", "install.mjs") }, legacyCodex);
   check("2026-09-24 Claude beside legacy Codex is still the reviewed recognized-mixed combination",
     reviewedMix.eligibility === "eligible-migration" && reviewedMix.topology === "recognized-mixed" && reviewedMix.unchanged);
+
+  // A guard agent-native-os kept alone in its project folder (June and early July 2026) is a reviewed
+  // installation only byte for byte, only in Claude, and only with no other managed file in either app.
+  const projectGuards = JSON.parse(reviewed("secrets-guard.project-guard.identities.json")).states;
+  const projectSet = (state) => `anos-project-${state.agentNativeOsCommit.slice(0, 7)}`;
+  const preview = (...flags) => ({ args: ["--migration-preview", "--json", ...flags], seedCurrent: false });
+  for (const state of projectGuards) {
+    const lf = fx(projectSet(state), "secrets-guard.js");
+    const bytes = state.lineEndings === "crlf" ? Buffer.from(lf.toString("latin1").replace(/\n/g, "\r\n"), "latin1") : lf;
+    for (const flags of [["--claude"], []]) {
+      const alone = pair({ "secrets-guard.js": bytes }, {}, preview(...flags));
+      check(`${state.ref} alone${flags.length ? "" : ", both apps selected"}: an eligible migration, nothing written`,
+        alone.exitStatus === 0 && alone.eligibility === "eligible-migration" && alone.topology === "course-deployed"
+        && alone.priorState?.ref === state.ref && JSON.stringify(alone.topologyClients) === JSON.stringify(["claude"])
+        && alone.nextSafeAction?.approvalRequired === true && alone.unchanged);
+    }
+  }
+  const projectClaude = guardOf(projectSet(projectGuards[0]));
+  const stops = (label, claude, codex, flags, failureClass) => {
+    const result = pair(claude, codex, preview(...flags));
+    check(`project guard ${label} (${flags.join(" ") || "both apps"}): holds as ${failureClass}`, result.exitStatus === 1 && result.eligibility === "hold"
+      && result.failureClass === failureClass && result.nextSafeAction?.approvalRequired === false && result.unchanged);
+  };
+  stops("with one byte edited", { "secrets-guard.js": flipFirstByte(projectClaude["secrets-guard.js"]) }, {}, ["--claude"], "UNKNOWN_MANAGED_BYTES");
+  stops("beside a reviewed tripwire and installer", { ...projectClaude, "secrets-tripwire.js": fx("legacy", "secrets-tripwire.js"),
+    "install.mjs": fx("legacy", "install.mjs") }, {}, ["--claude"], "MIGRATION_TOPOLOGY_UNRECOGNIZED");
+  for (const [label, codex] of Object.entries({
+    "beside a legacy Codex release": legacyCodex,
+    "beside an R-774 Codex release": { ...guardOf("r774"), "secrets-tripwire.js": reviewed("secrets-tripwire.js") },
+    "beside the current Codex release": { "secrets-guard.js": reviewed("secrets-guard.js"), "secrets-tripwire.js": reviewed("secrets-tripwire.js") },
+    "beside the held 2026-09-11 Codex release": codex0911,
+  })) for (const flags of [[], ["--claude"]]) stops(label, projectClaude, codex, flags, "MIGRATION_TOPOLOGY_UNRECOGNIZED");
+  stops("beside a forged receipt", { ...projectClaude, "aibl-installer-guard-receipt.json": Buffer.from(JSON.stringify({
+    schemaVersion: 1, owner: "aibl-installer", clients: ["claude"], manifest: { ref: "forged", identity: "0".repeat(64) },
+    managedFiles: {}, source: { location: "x" } })) }, {}, ["--claude"], "OWNERSHIP_INVALID");
 }
 
 try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best effort */ }
