@@ -533,11 +533,16 @@ for (const [name, want] of Object.entries(EXPECTED)) {
     && (fs.statSync(paths(approved).receipt).mode & 0o777) === 0o600);
   check(`${name}: unrelated settings, hooks, permissions and project configuration survive`, unrelatedPreserved(approved));
   const matcher = JSON.parse(fs.readFileSync(paths(approved).settings, "utf8")).hooks?.PreToolUse
-    ?.find((group) => group.hooks?.some((hook) => hook.command?.includes("secrets-guard.js")))?.matcher ?? "";
+    ?.find((group) => group.hooks?.some((hook) => hook.command?.includes("secrets-guard.js") && !hook.command.includes("CLAUDE_PROJECT_DIR")))?.matcher ?? "";
   check(`${name}: registration now carries the Read matcher`, /\|Read\|/.test(matcher));
-  if (want.projectCommit) check(`${name}: the old registration was replaced, not left beside the new one`,
-    JSON.parse(fs.readFileSync(paths(approved).settings, "utf8")).hooks.PreToolUse
-      .flatMap((group) => group.hooks || []).filter((hook) => hook.command?.includes("secrets-guard.js")).length === 1);
+  if (want.projectCommit) {
+    // The guard's own registration is replaced. One that names a project's folder is not the installer's, so it stays.
+    const commands = JSON.parse(fs.readFileSync(paths(approved).settings, "utf8")).hooks.PreToolUse
+      .flatMap((group) => group.hooks || []).map((hook) => hook.command || "").filter((command) => command.includes("secrets-guard.js"));
+    check(`${name}: exactly one user-level guard registration, and a project-folder one is left alone`,
+      commands.filter((command) => !command.includes("CLAUDE_PROJECT_DIR")).length === 1
+      && commands.filter((command) => command.includes("CLAUDE_PROJECT_DIR")).length === (name.includes("-project-dir") ? 1 : 0), JSON.stringify(commands));
+  }
   // The field canary from learner A, against the migrated guard: Claude's built-in Read of a synthetic,
   // content-free .env outside any project. The hook classifies by path metadata and never opens it.
   const outside = path.join(approved, "outside-project");
