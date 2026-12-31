@@ -164,7 +164,38 @@ check("no CRLF record hash is any LF record's hash", workshopCrlf.every((state) 
 check("routes walk 11-02: the Windows copy of the 64130d9 guard is the sha256 the walk reported (9146e6b7...)",
   crlfState("64130d9")?.files["secrets-guard.js"].startsWith("9146e6b7"));
 
-const pinnedEverywhere = JSON.stringify([prior, legacy, course, workshop,
+// Project-folder guards (a student's report, 12-31-2026). agent-native-os kept one guard file, alone, in
+// its own .claude/hooks in June and early July 2026, and some students have that copy in ~/.claude/hooks.
+// The fixtures are the exact git blobs; the CRLF records are the same bytes with a CR before every LF.
+const project = JSON.parse(fs.readFileSync(path.join(HOOKS, "secrets-guard.project-guard.identities.json"), "utf8"));
+const PROJECT_COMMITS = ["0461546", "d5affeb", "1e94415", "38f17c2"];
+const PROJECT_SHORTS = [...PROJECT_COMMITS, ...PROJECT_COMMITS.map((short) => `${short}-crlf`)];
+const projectState = (short) => project.states.find((state) => state.ref === `agent-native-os-project-${short}`);
+const projectBytes = (short) => {
+  const lf = fx(`anos-project-${short.replace("-crlf", "")}`, "secrets-guard.js");
+  return short.endsWith("-crlf") ? Buffer.from(lf.toString("latin1").replace(/\n/g, "\r\n"), "latin1") : lf;
+};
+check("the project-guard record holds exactly the four states and their CRLF copies, in main order",
+  JSON.stringify(project.states.map((state) => state.ref)) === JSON.stringify(PROJECT_SHORTS.map((short) => `agent-native-os-project-${short}`)));
+for (const short of PROJECT_SHORTS) {
+  const state = projectState(short);
+  const bytes = projectBytes(short);
+  check(`project guard ${short}: names its source commit and the guard alone`, /^[0-9a-f]{40}$/.test(state?.agentNativeOsCommit || "")
+    && state.agentNativeOsCommit.startsWith(short.slice(0, 7)) && Object.keys(state.files).join() === "secrets-guard.js" && Object.keys(state.local_files).length === 0);
+  check(`project guard ${short}: fixture is the recorded hash`, sha(bytes) === state?.files["secrets-guard.js"]);
+  if (short.endsWith("-crlf")) check(`project guard ${short}: only line endings differ from its LF record`,
+    state?.lineEndings === "crlf" && state.sameContentAs === `agent-native-os-project-${short.slice(0, 7)}` && pureCrlf(bytes)
+    && ["agentNativeOsCommit", "agentNativeOsPullRequest", "sourceBlob", "onMainFrom", "replacedOnMainBy", "replacedOnMainAt"]
+      .every((field) => JSON.stringify(state[field]) === JSON.stringify(projectState(short.slice(0, 7))?.[field])));
+  else check(`project guard ${short}: fixture is the recorded git blob`,
+    crypto.createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex") === state?.sourceBlob);
+}
+check("no project-guard hash is named by an earlier record", project.states.every((state) =>
+  !JSON.stringify([prior, legacy, course, workshop, installer]).includes(state.files["secrets-guard.js"])));
+check("the 12-31 report's posted hash is the 06-03 project guard",
+  projectState("0461546")?.files["secrets-guard.js"] === "46cbe78791d4e4e0b2c8178d60dcf950dd6e2211b9a8663af3d8e6cfb5b664ae");
+
+const pinnedEverywhere = JSON.stringify([prior, legacy, course, workshop, project,
   JSON.parse(fs.readFileSync(path.join(HOOKS, "secrets-guard.manifest.json"), "utf8"))]);
 check("learner A's unproven Codex tripwire hash is pinned by no identity", !pinnedEverywhere.includes(LEARNER_A_UNPROVEN_TRIPWIRE));
 
@@ -347,6 +378,22 @@ for (const short of WORKSHOP_COMMITS)
 // The Windows copy of every workshop main state, registered by its own CRLF install.mjs.
 for (const short of WORKSHOP_MAIN)
   TOPOLOGIES[`workshop-${short}-crlf-claude`] = { flags: ["--claude"], fresh: true, build: workshopBuild(`workshop-${short}-crlf`) };
+// The project guard alone in ~/.claude/hooks, registered by hand (Claude only, no other managed file).
+const PROJECT_COMMAND = "node ~/.claude/hooks/secrets-guard.js";
+function projectBuild(short, command = PROJECT_COMMAND) {
+  return (home) => {
+    const p = paths(home);
+    fs.mkdirSync(p.claudeHooks, { recursive: true });
+    put(path.join(p.claudeHooks, "secrets-guard.js"), projectBytes(short));
+    fs.writeFileSync(p.settings, JSON.stringify({ hooks: { PreToolUse: [
+      { matcher: "Bash|PowerShell", hooks: [{ type: "command", command }] }] } }, null, 2) + "\n");
+  };
+}
+for (const short of PROJECT_SHORTS)
+  TOPOLOGIES[`project-${short}-claude`] = { flags: ["--claude"], fresh: true, build: projectBuild(short) };
+// the registration agent-native-os itself used, copied into the user's settings
+TOPOLOGIES["project-0461546-project-dir-claude"] = { flags: ["--claude"], fresh: true,
+  build: projectBuild("0461546", 'node "${CLAUDE_PROJECT_DIR}/.claude/hooks/secrets-guard.js"') };
 function receiptFreeHome(name) {
   const home = newHome();
   const { flags, build, fresh } = TOPOLOGIES[name];
@@ -384,7 +431,16 @@ for (const short of WORKSHOP_COMMITS)
 for (const short of WORKSHOP_MAIN)
   EXPECTED[`workshop-${short}-crlf-claude`] = { topology: "course-deployed", clients: ["claude"], priorRef: `workshop-installer-${short}-crlf`,
     workshopCommit: crlfState(short)?.workshopInstallerCommit, workshopPullRequest: crlfState(short)?.workshopInstallerPullRequest };
-const priorStateMatches = (want, priorState) => want.installerCommit
+for (const name of Object.keys(TOPOLOGIES).filter((key) => key.startsWith("project-"))) {
+  const state = projectState(name.replace(/^project-/, "").replace(/(-project-dir)?-claude$/, ""));
+  EXPECTED[name] = { topology: "course-deployed", clients: ["claude"], priorRef: state?.ref,
+    projectCommit: state?.agentNativeOsCommit, projectPullRequest: state?.agentNativeOsPullRequest };
+}
+const priorStateMatches = (want, priorState) => want.projectCommit
+  ? priorState?.ref === want.priorRef && priorState.sourceRepository === "aibuild-lab/agent-native-os"
+    && JSON.stringify(priorState.agentNativeOsCommits) === JSON.stringify([want.projectCommit])
+    && JSON.stringify(priorState.agentNativeOsPullRequests) === JSON.stringify(want.projectPullRequest ? [want.projectPullRequest] : [])
+  : want.installerCommit
   ? priorState?.ref === want.priorRef && priorState.sourceRepository === "aibuild-lab/aibl-installer"
     && JSON.stringify(priorState.installerCommits) === JSON.stringify([want.installerCommit])
     && JSON.stringify(priorState.installerPullRequests) === JSON.stringify([want.installerPullRequest])
@@ -479,8 +535,16 @@ for (const [name, want] of Object.entries(EXPECTED)) {
     && (fs.statSync(paths(approved).receipt).mode & 0o777) === 0o600);
   check(`${name}: unrelated settings, hooks, permissions and project configuration survive`, unrelatedPreserved(approved));
   const matcher = JSON.parse(fs.readFileSync(paths(approved).settings, "utf8")).hooks?.PreToolUse
-    ?.find((group) => group.hooks?.some((hook) => hook.command?.includes("secrets-guard.js")))?.matcher ?? "";
+    ?.find((group) => group.hooks?.some((hook) => hook.command?.includes("secrets-guard.js") && !hook.command.includes("CLAUDE_PROJECT_DIR")))?.matcher ?? "";
   check(`${name}: registration now carries the Read matcher`, /\|Read\|/.test(matcher));
+  if (want.projectCommit) {
+    // The guard's own registration is replaced. One that names a project's folder is not the installer's, so it stays.
+    const commands = JSON.parse(fs.readFileSync(paths(approved).settings, "utf8")).hooks.PreToolUse
+      .flatMap((group) => group.hooks || []).map((hook) => hook.command || "").filter((command) => command.includes("secrets-guard.js"));
+    check(`${name}: exactly one user-level guard registration, and a project-folder one is left alone`,
+      commands.filter((command) => !command.includes("CLAUDE_PROJECT_DIR")).length === 1
+      && commands.filter((command) => command.includes("CLAUDE_PROJECT_DIR")).length === (name.includes("-project-dir") ? 1 : 0), JSON.stringify(commands));
+  }
   // The field canary from learner A, against the migrated guard: Claude's built-in Read of a synthetic,
   // content-free .env outside any project. The hook classifies by path metadata and never opens it.
   const outside = path.join(approved, "outside-project");
@@ -663,6 +727,62 @@ function agree(label, home, flags, want) {
   check("tampered workshop-installer record: preview and application hold with SOURCE_INTEGRITY and write nothing",
     preview?.failureClass === "SOURCE_INTEGRITY" && apply?.failureClass === "SOURCE_INTEGRITY"
     && preview.eligibility !== "eligible-migration" && snapshot(home) === before, JSON.stringify(preview));
+}
+// Project guards are attributed only byte for byte and only alone: every one of these still holds.
+{
+  const home = receiptFreeHome("project-0461546-claude");
+  const edited = Buffer.from(projectBytes("0461546"));
+  edited[edited.length - 2] ^= 0x20;
+  put(path.join(paths(home).claudeHooks, "secrets-guard.js"), edited);
+  agree("project guard with one changed byte", home, ["--claude"], { failureClass: "UNKNOWN_MANAGED_BYTES", firstFailedStage: "OWNER_DISCOVERY", action: "review-private-ownership" });
+}
+{
+  const home = receiptFreeHome("project-0461546-claude");
+  put(path.join(paths(home).claudeHooks, "secrets-guard.js"), Buffer.from(projectBytes("0461546").toString("latin1").replace("\n", "\r\n"), "latin1"));
+  agree("project guard with mixed line endings", home, ["--claude"], { failureClass: "UNKNOWN_MANAGED_BYTES", firstFailedStage: "OWNER_DISCOVERY", action: "review-private-ownership" });
+}
+for (const [label, name, bytes] of [
+  ["a reviewed tripwire", "secrets-tripwire.js", () => fx("legacy", "secrets-tripwire.js")],
+  ["a reviewed installer", "install.mjs", () => fx("legacy", "install.mjs")],
+  ["an AWS supplement", "aws-credential-guard.mjs", () => current("aws-credential-guard.mjs")],
+]) {
+  const home = receiptFreeHome("project-0461546-claude");
+  put(path.join(paths(home).claudeHooks, name), bytes());
+  agree(`project guard beside ${label}`, home, ["--claude"], { failureClass: "MIGRATION_TOPOLOGY_UNRECOGNIZED", firstFailedStage: "OWNER_BINDING", action: "escalate-unreviewed-topology" });
+}
+{
+  const home = receiptFreeHome("project-0461546-claude");
+  put(path.join(paths(home).claudeHooks, "secrets-tripwire.js"), Buffer.from("// not reviewed\n"));
+  agree("project guard beside an unknown tripwire", home, ["--claude"], { failureClass: "UNKNOWN_MANAGED_BYTES", firstFailedStage: "OWNER_DISCOVERY", action: "review-private-ownership" });
+}
+{
+  // the lone-guard rule is for these records only: another release's guard alone is still a partial installation
+  const home = receiptFreeHome("project-0461546-claude");
+  put(path.join(paths(home).claudeHooks, "secrets-guard.js"), fx("workshop-64130d9", "secrets-guard.js"));
+  agree("a workshop guard alone", home, ["--claude"], { failureClass: "MIGRATION_TOPOLOGY_UNRECOGNIZED", firstFailedStage: "OWNER_BINDING", action: "escalate-unreviewed-topology" });
+}
+{
+  // Claude only: the same file alone in Codex's folder is not a reviewed installation
+  const home = newHome();
+  fs.mkdirSync(paths(home).codexHooks, { recursive: true });
+  put(path.join(paths(home).codexHooks, "secrets-guard.js"), projectBytes("0461546"));
+  agree("project guard alone in Codex", home, ["--codex"], { failureClass: "MIGRATION_TOPOLOGY_UNRECOGNIZED", firstFailedStage: "OWNER_BINDING", action: "escalate-unreviewed-topology" });
+}
+{
+  const home = receiptFreeHome("project-0461546-claude");
+  agree("project guard with only Codex selected", home, ["--codex"], { failureClass: "CLIENT_SELECTION_INCOMPLETE", firstFailedStage: "OWNER_BINDING", action: "rerun-with-required-clients" });
+}
+{
+  const home = receiptFreeHome("project-0461546-claude");
+  const copy = path.join(root, "tampered-project-source");
+  fs.mkdirSync(copy);
+  fs.cpSync(HOOKS, path.join(copy, "hooks"), { recursive: true });
+  fs.appendFileSync(path.join(copy, "hooks", "secrets-guard.project-guard.identities.json"), " ");
+  const go = (flags) => json(spawnSync(process.execPath, [path.join(copy, "hooks", "refresh-guard.mjs"), ...flags], { env: { ...process.env, HOME: home, USERPROFILE: home }, encoding: "utf8" }));
+  const before = snapshot(home);
+  check("tampered project-guard record: preview and application hold with SOURCE_INTEGRITY and write nothing",
+    go(["--migration-preview", "--json", "--claude"])?.failureClass === "SOURCE_INTEGRITY"
+    && go(["--diagnostic-json", "--claude"])?.failureClass === "SOURCE_INTEGRITY" && snapshot(home) === before);
 }
 // The CRLF records are exact hashes, not a line-ending normalization: every one of these still holds.
 {

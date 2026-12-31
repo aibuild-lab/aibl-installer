@@ -57,7 +57,7 @@ come from the list plus a separate human approval.
 | `r774` (receipt absent) | R-774 files | R-774 files, or none | every app that has files |
 | `current` (current bytes, no receipt or damaged registration) | current | current, or none | every app that has files |
 | `recognized-mixed` | R-774 guard and tripwire, legacy installer | legacy | both |
-| `course-deployed` | one earlier agent-native-os or workshop-installer release | the same release, or none | every app that has files |
+| `course-deployed` | one earlier agent-native-os or workshop-installer release, or one listed project guard alone | the same release, or none (always none for a workshop release or a project guard) | every app that has files |
 | `installer-deployed` | one earlier release of this repository with a reviewed migration | the same release, or none | every app that has files |
 
 `course-deployed` covers the guard states that `aibuild-lab/agent-native-os` installed before this
@@ -82,6 +82,12 @@ bytes of a `core.autocrlf=true` checkout at that commit, with `sameContentAs` na
 record of the same content. They are exact-hash records like the rest: the managed files are never
 line-ending normalized, so a CRLF copy with any other change, mixed line endings, or CRLF files
 beside LF files of the same state still hold.
+
+It also covers four guard files that `aibuild-lab/agent-native-os` kept in its own project folder
+between 06-03-2026 and 07-13-2026, for a student who has one in `~/.claude/hooks`.
+`secrets-guard.project-guard.identities.json` lists each by exact hash, with its CRLF copy. That
+folder held the guard alone, so these match only when the guard is the sole managed Claude file.
+A tripwire, installer or supplement beside one is a hold, and so is an edited copy.
 
 `installer-deployed` covers the guard states this repository itself installed as earlier releases.
 `secrets-guard.installer-deployed.identities.json` lists each one by exact hash with the commit and

@@ -2,6 +2,12 @@
 
 # AIBL Installer changes
 
+## Unreleased: The June 2026 course guard is recognized
+
+- **Setup no longer holds at step 7 for a student whose only guard file is one agent-native-os kept in its project folder between 06-03-2026 and 07-13-2026.** On 12-31-2026 a Windows student's preview held with `UNKNOWN_MANAGED_BYTES`; the posted hash (`46cbe787...`) is that repository's own file at `0461546` (#40), unedited. `hooks/secrets-guard.project-guard.identities.json` records the four versions no other record named, each with its CRLF copy, by exact hash and source commit. The preview now proposes the normal migration, which still needs the student's yes.
+- Those versions shipped as one file, so `hooks/refresh-guard.mjs` attributes them only when the guard is the sole managed Claude file. Edited bytes, mixed line endings, any tripwire, installer or supplement beside it, another release's guard alone, and the same file in Codex all still hold.
+- No guard, adapter, installer or manifest byte changed, so existing receipts are unaffected. Tests: `hooks/refresh-guard.history.test.mjs`. Undo: revert this change.
+
 ## Unreleased: START-HERE.md names the current Codex button
 
 - **`START-HERE.md`:** before each of the three pastes, Codex students are told to click the words beside the + in the message box and choose Approve for me. The app no longer shows a shield there. Same wording as Essentials lesson 3.
